@@ -101,13 +101,15 @@ targets:
     info:
       path: Strand/Resources/Info.plist
       properties:
-        CFBundleName: NOOP
-        CFBundleDisplayName: NOOP
+        CFBundleName: Idle Body
+        CFBundleDisplayName: Idle Body
+        # Idle Life runs this as a background helper: no Dock icon and no window until asked (see StrandApp.swift).
+        LSUIElement: true
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "198"
         LSMinimumSystemVersion: "13.0"
         LSApplicationCategoryType: public.app-category.healthcare-fitness
-        NSBluetoothAlwaysUsageDescription: "NOOP connects directly to your WHOOP strap over Bluetooth to read heart rate, R-R intervals, battery, and sensor data locally on your Mac. Nothing leaves your device."
+        NSBluetoothAlwaysUsageDescription: "Idle Body connects directly to your WHOOP strap over Bluetooth to read heart rate, R-R intervals, battery, and sensor data locally on your Mac. Nothing leaves your device."
         NSLocationWhenInUseUsageDescription: "NOOP records your route during an outdoor workout to show distance, pace, and a map. The route stays on your device. Nothing leaves it."
         # The AI Coach's "Custom (OpenAI-compatible)" provider talks to a LOCAL LLM server over plain
         # HTTP on loopback (Ollama / LM Studio / llama.cpp at http://localhost:…). ATS blocks cleartext
@@ -137,8 +139,8 @@ targets:
         com.apple.security.network.client: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).noop.staging
-        PRODUCT_NAME: "NOOP Staging"
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).body
+        PRODUCT_NAME: "Idle Body"
         # Pin the Swift module name so `@testable import Strand` resolves even though PRODUCT_NAME is
         # NOOP — the test target and shared sources refer to the app module as `Strand`.
         PRODUCT_MODULE_NAME: Strand
@@ -194,7 +196,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).strandtests
         # Host the unit tests in the app so `@testable import Strand` links against the real app module.
         # NOTE: must track the app target's PRODUCT_NAME ("NOOP Staging" since the staging rename).
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NOOP Staging.app/Contents/MacOS/NOOP Staging"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Idle Body.app/Contents/MacOS/Idle Body"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
   # ---------------------------------------------------------------------------

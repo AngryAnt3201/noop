@@ -28,6 +28,9 @@ struct StrandApp: App {
         NotificationPresenter.shared.onCoachBriefTapped = { [weak router] in router?.openCoach() }
     }
 
+    /// Idle Life: this build is a background helper (LSUIElement). It launches with no window; the strap
+    /// console opens when Idle Life asks (`open -a "Idle Body"`), or at launch with `--show`.
+    @NSApplicationDelegateAdaptor(IdleBodyDelegate.self) private var idleBody
     @StateObject private var model = AppModel()
     /// Shared cross-screen navigation hook (e.g. Live → Devices). The macOS shell (`RootView`)
     /// observes it and drives the sidebar selection.
@@ -84,7 +87,8 @@ struct StrandApp: App {
         .defaultSize(width: 1180, height: 820)
 
         // Menu-bar extra: glanceable live HR + a compact popover.
-        MenuBarExtra {
+        // Idle Life: no menu bar item of its own; Idle Inbox is the menu bar.
+        MenuBarExtra(isInserted: .constant(false)) {
             MenuBarContent()
                 .environmentObject(model)
                 .environmentObject(model.repo)
@@ -98,5 +102,44 @@ struct StrandApp: App {
                 .environment(\.locale, AppLanguage.activeLocale)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Idle Life: keeps the helper windowless until asked, and awake while hidden so the strap keeps syncing.
+final class IdleBodyDelegate: NSObject, NSApplicationDelegate {
+    private var activity: NSObjectProtocol?
+    /// The strap console (the WindowGroup's window), kept so it can be hidden and shown again.
+    private weak var console: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // A hidden app with no window is a candidate for App Nap, which would stall the sync timers.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "Keeping the strap connected and synced")
+        let show = CommandLine.arguments.contains("--show")
+        // SwiftUI opens the WindowGroup's window at launch; once it exists, keep it but take it off screen.
+        DispatchQueue.main.async { [weak self] in
+            guard let window = NSApp.windows.first(where: { $0.canBecomeMain }) else { return }
+            // Closing the console only hides it, so it can always come back.
+            window.isReleasedWhenClosed = false
+            self?.console = window
+            if show { NSApp.activate(ignoringOtherApps: true) } else { window.orderOut(nil) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// `open -a "Idle Body"` while running: bring the console forward.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        guard let console else { return true }   // none kept: let SwiftUI make one
+        console.makeKeyAndOrderFront(nil)
+        // An app launched hidden is still un-hiding at this point; order the console front again once it has.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak console] in
+            NSApp.activate(ignoringOtherApps: true)
+            console?.makeKeyAndOrderFront(nil)
+        }
+        return false
     }
 }
