@@ -108,22 +108,41 @@ struct StrandApp: App {
 /// Idle Life: keeps the helper windowless until asked, and awake while hidden so the strap keeps syncing.
 final class IdleBodyDelegate: NSObject, NSApplicationDelegate {
     private var activity: NSObjectProtocol?
-    /// The strap console (the WindowGroup's window), kept so it can be hidden and shown again.
-    private weak var console: NSWindow?
+    /// The strap console is the WindowGroup's window. SwiftUI may create it a moment after launch (later
+    /// still when the app is launched hidden), so it is looked up when needed rather than captured once.
+    private var console: NSWindow? { NSApp.windows.first(where: { $0.canBecomeMain }) }
+    private var wantsConsole = CommandLine.arguments.contains("--show")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A hidden app with no window is a candidate for App Nap, which would stall the sync timers.
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiatedAllowingIdleSystemSleep],
             reason: "Keeping the strap connected and synced")
-        let show = CommandLine.arguments.contains("--show")
-        // SwiftUI opens the WindowGroup's window at launch; once it exists, keep it but take it off screen.
-        DispatchQueue.main.async { [weak self] in
-            guard let window = NSApp.windows.first(where: { $0.canBecomeMain }) else { return }
-            // Closing the console only hides it, so it can always come back.
-            window.isReleasedWhenClosed = false
-            self?.console = window
-            if show { NSApp.activate(ignoringOtherApps: true) } else { window.orderOut(nil) }
+        if wantsConsole { showConsole() } else { hideConsoleWhenItAppears(tries: 20) }
+    }
+
+    /// Takes the launch window off screen as soon as it exists, unless the console was asked for meanwhile.
+    private func hideConsoleWhenItAppears(tries: Int) {
+        guard !wantsConsole, tries > 0 else { return }
+        if let window = console {
+            window.isReleasedWhenClosed = false   // closing the console only hides it
+            window.orderOut(nil)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.hideConsoleWhenItAppears(tries: tries - 1) }
+    }
+
+    private func showConsole() {
+        wantsConsole = true
+        // An app launched hidden is still un-hiding when asked; order the console front again once it has.
+        for delay in [0.0, 0.3, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                NSApp.unhide(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                guard let window = self?.console else { return }
+                window.isReleasedWhenClosed = false
+                window.makeKeyAndOrderFront(nil)
+            }
         }
     }
 
@@ -131,15 +150,8 @@ final class IdleBodyDelegate: NSObject, NSApplicationDelegate {
 
     /// `open -a "Idle Body"` while running: bring the console forward.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        NSApp.unhide(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        guard let console else { return true }   // none kept: let SwiftUI make one
-        console.makeKeyAndOrderFront(nil)
-        // An app launched hidden is still un-hiding at this point; order the console front again once it has.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak console] in
-            NSApp.activate(ignoringOtherApps: true)
-            console?.makeKeyAndOrderFront(nil)
-        }
-        return false
+        let exists = console != nil
+        showConsole()
+        return !exists   // none yet: let SwiftUI make one
     }
 }
